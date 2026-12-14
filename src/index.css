@@ -750,6 +750,243 @@ body,
   gap: 14px;
 }
 
+/* =========================================================
+   水平儀 (iPad 橫向雙欄：左視覺水平線 + 右大按鈕控制)
+   ========================================================= */
+.level-layout {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1.55fr) minmax(300px, 1fr);
+  gap: 22px;
+  max-width: 1400px;
+  width: 100%;
+  margin: 0 auto;
+}
+
+.level-stage-card {
+  background: #0F172A;
+  border: 3px solid #1E293B;
+  position: relative;
+  transition: background-color 0.2s ease, border-color 0.2s ease;
+}
+
+.level-stage-card.is-level {
+  background: #052E16;
+  border-color: #22C55E;
+}
+
+.level-stage {
+  flex: 1;
+  min-height: 360px;
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+/* 固定於螢幕左右的 iPad 長邊參考刻度 */
+.level-edge-marker {
+  position: absolute;
+  top: 50%;
+  width: 34px;
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.55);
+  transform: translateY(-50%);
+  z-index: 2;
+}
+
+.level-edge-marker.left {
+  left: 16px;
+}
+
+.level-edge-marker.right {
+  right: 16px;
+}
+
+/* 隨重力反向旋轉，讓水平線與數字始終維持真實水平 */
+.level-horizon-group {
+  position: relative;
+  width: 150%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  will-change: transform;
+  transition: transform 0.06s linear;
+}
+
+.level-horizon-line {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 6px;
+  transform: translateY(-50%);
+  background: #38BDF8;
+  box-shadow: 0 0 16px rgba(56, 189, 248, 0.55);
+}
+
+.level-stage-card.is-level .level-horizon-line {
+  background: #4ADE80;
+  box-shadow: 0 0 18px rgba(74, 222, 128, 0.7);
+}
+
+.level-readout-pill {
+  position: relative;
+  z-index: 3;
+  min-width: 280px;
+  padding: 24px 36px;
+  border-radius: 26px;
+  background: rgba(15, 23, 42, 0.94);
+  border: 3px solid #38BDF8;
+  text-align: center;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.45);
+}
+
+.level-stage-card.is-level .level-readout-pill {
+  background: rgba(5, 46, 22, 0.95);
+  border-color: #4ADE80;
+}
+
+.level-status-pill {
+  display: inline-block;
+  padding: 5px 16px;
+  border-radius: 999px;
+  background: #1E293B;
+  color: #E2E8F0;
+  font-size: 1rem;
+  font-weight: 800;
+  margin-bottom: 10px;
+}
+
+.level-stage-card.is-level .level-status-pill {
+  background: #15803D;
+  color: #FFFFFF;
+}
+
+.level-angle-value {
+  font-size: clamp(3.6rem, 7vw, 5.4rem);
+  font-weight: 900;
+  color: #FFFFFF;
+  line-height: 1.05;
+  letter-spacing: 0.02em;
+}
+
+.level-angle-caption {
+  margin-top: 8px;
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: #94A3B8;
+}
+
+.level-stage-card.is-level .level-angle-caption {
+  color: #BBF7D0;
+}
+
+/* 啟動授權 / 提示遮罩 */
+.level-overlay {
+  position: absolute;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.86);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  z-index: 10;
+}
+
+.level-overlay-card {
+  max-width: 440px;
+  background: #FFFFFF;
+  color: var(--text-primary);
+  border-radius: var(--radius-lg);
+  border: 3px solid var(--border-strong);
+  padding: 28px;
+  text-align: center;
+  box-shadow: 0 20px 44px rgba(0, 0, 0, 0.35);
+}
+
+.level-overlay-title {
+  margin: 0 0 10px;
+  font-size: 1.45rem;
+  font-weight: 800;
+}
+
+.level-overlay-desc {
+  margin: 0 0 22px;
+  font-size: 1.08rem;
+  color: var(--text-secondary);
+  line-height: 1.5;
+}
+
+/* 右欄控制區 */
+.level-controls-body {
+  flex: 1;
+  padding: 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  overflow-y: auto;
+}
+
+.level-control-group {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.level-setting-box {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px;
+  border-radius: var(--radius-md);
+  background: var(--bg-subtle);
+  border: 2px solid var(--border-strong);
+}
+
+.level-sim-box {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px;
+  border-radius: var(--radius-md);
+  background: #EFF6FF;
+  border: 2px solid #93C5FD;
+}
+
+.level-sim-slider {
+  width: 100%;
+  height: 36px;
+  cursor: pointer;
+}
+
+.level-tips-box {
+  margin-top: auto;
+  padding: 16px 18px;
+  border-radius: var(--radius-md);
+  background: var(--bg-subtle);
+  border: 2px dashed var(--border-strong);
+}
+
+.level-tips-title {
+  font-size: 1.08rem;
+  font-weight: 800;
+  color: var(--text-primary);
+  margin-bottom: 8px;
+}
+
+.level-tips-list {
+  margin: 0;
+  padding-left: 20px;
+  font-size: 1rem;
+  color: var(--text-secondary);
+  line-height: 1.55;
+}
+
 /* ---------- 響應式：支援直向平板 / 較窄螢幕 ---------- */
 @media (max-width: 860px) {
   .app-shell {
@@ -757,7 +994,8 @@ body,
     min-height: 100vh;
   }
 
-  .recorder-layout {
+  .recorder-layout,
+  .level-layout {
     grid-template-columns: 1fr;
   }
 

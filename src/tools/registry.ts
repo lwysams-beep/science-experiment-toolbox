@@ -1,4 +1,5 @@
 import type { ToolDefinition } from "../types/tool";
+import { LevelTool } from "./level/LevelTool";
 import { RecorderTool } from "./recorder/RecorderTool";
 
 /**
@@ -13,6 +14,21 @@ export const TOOL_REGISTRY: ToolDefinition[] = [
     description: "記錄實驗結果、計算代表數值與計時",
     available: true,
     component: RecorderTool
+  },
+  {
+    id: "level",
+    name: "水平儀",
+    icon: "📐",
+    description: "以 iPad 長邊量度傾斜角度（0°～90°）",
+    available: true,
+    component: LevelTool
+  },
+  {
+    id: "decibel",
+    name: "分貝儀",
+    icon: "🔊",
+    description: "即時監聽音量並記錄最高分貝",
+    available: false
   },
   {
     id: "counter",
