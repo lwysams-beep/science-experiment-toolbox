@@ -814,7 +814,7 @@ body,
   align-items: center;
   justify-content: center;
   will-change: transform;
-  transition: transform 0.06s linear;
+  transition: transform 0.22s ease-out;
 }
 
 .level-horizon-line {

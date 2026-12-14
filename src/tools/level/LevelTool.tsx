@@ -2,95 +2,53 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { ToolLayout } from "../../components/ToolLayout";
 import type { ToolComponentProps } from "../../types/tool";
 
-type SensorStatus =
-  | "idle"
-  | "active"
-  | "denied"
-  | "unsupported";
-
-type AnglePrecision = 0 | 1;
+type SensorStatus = "idle" | "active" | "denied" | "unsupported";
 
 interface DeviceMotionEventWithPermission {
   requestPermission?: () => Promise<"granted" | "denied">;
 }
 
-function isIOSLikeDevice(): boolean {
-  if (typeof navigator === "undefined") return false;
-  const ua = navigator.userAgent;
-  const isIOSUA = /iPad|iPhone|iPod/.test(ua);
-  const isIPadOSDesktopUA =
-    navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1;
-  return isIOSUA || isIPadOSDesktopUA;
-}
-
-function getScreenOrientationAngle(): number {
-  if (typeof window === "undefined") return 0;
-  if (
-    window.screen &&
-    window.screen.orientation &&
-    typeof window.screen.orientation.angle === "number"
-  ) {
-    return ((window.screen.orientation.angle % 360) + 360) % 360;
-  }
-  const legacyOrientation = (window as unknown as { orientation?: number })
-    .orientation;
-  if (typeof legacyOrientation === "number") {
-    return ((legacyOrientation % 360) + 360) % 360;
-  }
-  return 0;
-}
-
 /**
- * 將裝置物理座標的重力加速度轉換為「螢幕座標系的上方向向量 (ux, uy)」
- * 並計算螢幕長邊相對於真實水平面的順時針傾角（度，範圍 -180 ~ +180）。
+ * 計算螢幕水平邊相對於真實水平面的順時針傾角（度，範圍 -90 ~ +90）。
+ *
+ * 在 iPad 橫向模式下（長邊水平、短邊垂直）：
+ * 無論新舊款 iPad（screen.orientation.angle 為 0 或 90/270）或左右橫向翻轉，
+ * 物理加速度 ax 皆沿短邊、ay 皆沿長邊，且 tan(傾角) = ay / ax。
+ * 左右翻轉或 iOS/Android 符號差異會使 ax、ay 同時變號，比值 ay / ax 保持不變。
  */
-function computeScreenTilt(
+function computeTiltFromGravity(
   ax: number,
-  ay: number,
-  isIOS: boolean
+  ay: number
 ): { signedDeg: number; isFlat: boolean } {
-  // 轉成物理座標的「真實向上」向量 (px, py)
-  // iOS 的 accelerationIncludingGravity 指向重力方向（向下），Android/W3C 指向反作用力方向（向上）
-  const px = isIOS ? -ax : ax;
-  const py = isIOS ? -ay : ay;
-
-  const orient = getScreenOrientationAngle();
-  let ux = px;
-  let uy = py;
-
-  if (orient === 90) {
-    // 逆時針轉 90°（常見 iPad 橫向）
-    ux = -py;
-    uy = px;
-  } else if (orient === 270) {
-    // 順時針轉 90°（另一側 iPad 橫向）
-    ux = py;
-    uy = -px;
-  } else if (orient === 180) {
-    // 倒置直向
-    ux = -px;
-    uy = -py;
-  }
-
-  // 當裝置平放桌面（螢幕朝天）時，螢幕平面內的重力分量接近 0
-  const planarMag = Math.hypot(ux, uy);
-  if (planarMag < 1.5) {
+  const planarMag = Math.hypot(ax, ay);
+  // 裝置幾乎平放桌面（螢幕朝天或朝地）時，平面重力分量極小
+  if (planarMag < 1.8) {
     return { signedDeg: 0, isFlat: true };
   }
 
-  // 裝置順時針傾斜 θ 時，真實向上向量偏向螢幕左側 (-ux)，atan2(-ux, uy) = +θ
-  const signedDeg = Math.atan2(-ux, uy) * (180 / Math.PI);
+  const isLandscape =
+    typeof window === "undefined" || window.innerWidth >= window.innerHeight;
+
+  let rad: number;
+  if (isLandscape) {
+    // 橫向：短邊 ax 為垂直軸、長邊 ay 為水平軸
+    rad = ax === 0 ? (ay >= 0 ? Math.PI / 2 : -Math.PI / 2) : Math.atan(ay / ax);
+  } else {
+    // 直向：長邊 ay 為垂直軸、短邊 ax 為水平軸
+    rad = ay === 0 ? (ax >= 0 ? -Math.PI / 2 : Math.PI / 2) : Math.atan(-ax / ay);
+  }
+
+  const signedDeg = rad * (180 / Math.PI);
   return { signedDeg, isFlat: false };
 }
 
-/** 將任意角度折算為斜度大小（0° ~ 90°，不區分左右方向） */
-function toSlopeMagnitude(signedDeg: number): number {
-  let absDeg = Math.abs(signedDeg);
-  if (absDeg > 90) {
-    absDeg = Math.abs(180 - absDeg);
-  }
-  return Math.min(90, Math.max(0, absDeg));
+/** 將傾角轉為斜度整數大小（0° ~ 90°，不區分左右方向） */
+function toRoundedSlope(signedDeg: number): number {
+  const absDeg = Math.min(90, Math.max(0, Math.abs(signedDeg)));
+  return Math.round(absDeg);
 }
+
+const UPDATE_INTERVAL_MS = 250;
 
 export const LevelTool: React.FC<ToolComponentProps> = ({
   helpers,
@@ -101,13 +59,12 @@ export const LevelTool: React.FC<ToolComponentProps> = ({
   const [isFlat, setIsFlat] = useState<boolean>(false);
   const [isLocked, setIsLocked] = useState<boolean>(false);
   const [zeroOffset, setZeroOffset] = useState<number>(0);
-  const [precision, setPrecision] = useState<AnglePrecision>(1);
   const [isSimulating, setIsSimulating] = useState<boolean>(false);
 
   const isLockedRef = useRef(false);
-  const isIOSRef = useRef(isIOSLikeDevice());
-  const smoothVecRef = useRef<{ ax: number; ay: number } | null>(null);
   const hasSensorDataRef = useRef(false);
+  // 在每個 0.25 秒區間內累積取樣並取平均，大幅降低抖動
+  const sampleAccRef = useRef({ sumAx: 0, sumAy: 0, count: 0 });
 
   useEffect(() => {
     isLockedRef.current = isLocked;
@@ -120,34 +77,37 @@ export const LevelTool: React.FC<ToolComponentProps> = ({
     hasSensorDataRef.current = true;
     if (isLockedRef.current) return;
 
-    // 低通濾波平滑化，減少數字抖動
-    const alpha = 0.2;
-    if (!smoothVecRef.current) {
-      smoothVecRef.current = { ax: acc.x, ay: acc.y };
-    } else {
-      smoothVecRef.current.ax += alpha * (acc.x - smoothVecRef.current.ax);
-      smoothVecRef.current.ay += alpha * (acc.y - smoothVecRef.current.ay);
-    }
-
-    const { signedDeg: deg, isFlat: flat } = computeScreenTilt(
-      smoothVecRef.current.ax,
-      smoothVecRef.current.ay,
-      isIOSRef.current
-    );
-
-    setIsFlat(flat);
-    if (!flat) {
-      setSignedDeg(deg);
-    }
+    sampleAccRef.current.sumAx += acc.x;
+    sampleAccRef.current.sumAy += acc.y;
+    sampleAccRef.current.count += 1;
   }, []);
 
-  // 綁定 / 解除感應器事件
+  // 綁定感應器並每 0.25 秒更新一次畫面與讀數
   useEffect(() => {
     if (sensorStatus !== "active") return;
 
+    sampleAccRef.current = { sumAx: 0, sumAy: 0, count: 0 };
     window.addEventListener("devicemotion", handleMotion);
 
-    // 若 1.5 秒內完全沒收到感應器數值（例如在桌面電腦開啟），提示可改用預覽滑桿
+    const intervalId = window.setInterval(() => {
+      if (isLockedRef.current) return;
+      const { sumAx, sumAy, count } = sampleAccRef.current;
+      if (count === 0) return;
+
+      const avgAx = sumAx / count;
+      const avgAy = sumAy / count;
+      sampleAccRef.current = { sumAx: 0, sumAy: 0, count: 0 };
+
+      const { signedDeg: deg, isFlat: flat } = computeTiltFromGravity(
+        avgAx,
+        avgAy
+      );
+      setIsFlat(flat);
+      if (!flat) {
+        setSignedDeg(deg);
+      }
+    }, UPDATE_INTERVAL_MS);
+
     const fallbackTimer = window.setTimeout(() => {
       if (!hasSensorDataRef.current) {
         setSensorStatus("unsupported");
@@ -156,6 +116,7 @@ export const LevelTool: React.FC<ToolComponentProps> = ({
 
     return () => {
       window.removeEventListener("devicemotion", handleMotion);
+      window.clearInterval(intervalId);
       window.clearTimeout(fallbackTimer);
     };
   }, [sensorStatus, handleMotion]);
@@ -163,8 +124,8 @@ export const LevelTool: React.FC<ToolComponentProps> = ({
   const handleStartSensor = async () => {
     setIsSimulating(false);
     setIsLocked(false);
-    smoothVecRef.current = null;
     hasSensorDataRef.current = false;
+    sampleAccRef.current = { sumAx: 0, sumAy: 0, count: 0 };
 
     if (typeof window === "undefined" || !("DeviceMotionEvent" in window)) {
       setSensorStatus("unsupported");
@@ -210,11 +171,10 @@ export const LevelTool: React.FC<ToolComponentProps> = ({
 
   const isMeasuring = sensorStatus === "active" || isSimulating;
   const relativeSignedDeg = signedDeg - zeroOffset;
-  const slopeMagnitude = toSlopeMagnitude(relativeSignedDeg);
-  const formattedAngle = slopeMagnitude.toFixed(precision);
-  const isLevel = isMeasuring && !isFlat && slopeMagnitude <= 0.5;
+  const roundedSlope = toRoundedSlope(relativeSignedDeg);
+  const isLevel = isMeasuring && !isFlat && roundedSlope === 0;
 
-  // 限制視覺旋轉在 -90° ~ +90° 之間，確保讀數與水平線始終維持正向水平
+  // 反向旋轉相同角度，讓水平線與數字在左右傾斜時都維持真實水平
   const visualCounterRotateDeg = Math.max(-90, Math.min(90, -relativeSignedDeg));
 
   const statusBadgeText = !isMeasuring
@@ -268,7 +228,7 @@ export const LevelTool: React.FC<ToolComponentProps> = ({
               <div className="level-readout-pill" aria-live="polite">
                 <div className="level-status-pill">{statusBadgeText}</div>
                 <div className="level-angle-value tabular-nums">
-                  {isMeasuring && !isFlat ? `${formattedAngle}°` : "—°"}
+                  {isMeasuring && !isFlat ? `${roundedSlope}°` : "—°"}
                 </div>
                 <div className="level-angle-caption">
                   傾斜角度（以 iPad 長邊量度）
@@ -294,7 +254,7 @@ export const LevelTool: React.FC<ToolComponentProps> = ({
                         onClick={() => {
                           setIsSimulating(true);
                           setIsFlat(false);
-                          setSignedDeg(23.5);
+                          setSignedDeg(24);
                         }}
                       >
                         開啟桌面模擬預覽
@@ -348,34 +308,17 @@ export const LevelTool: React.FC<ToolComponentProps> = ({
               </button>
             </div>
 
-            <div className="level-setting-box">
-              <label className="select-label" htmlFor="level-precision">
-                顯示小數位
-              </label>
-              <select
-                id="level-precision"
-                className="select-input"
-                value={precision}
-                onChange={(e) =>
-                  setPrecision(Number(e.target.value) as AnglePrecision)
-                }
-              >
-                <option value={0}>整數（例：24°）</option>
-                <option value={1}>1 位小數（例：23.5°）</option>
-              </select>
-            </div>
-
             {isSimulating && (
               <div className="level-sim-box">
                 <label className="select-label" htmlFor="level-sim-slider">
-                  桌面模擬傾角：{signedDeg.toFixed(1)}°
+                  桌面模擬傾角：{Math.round(signedDeg)}°
                 </label>
                 <input
                   id="level-sim-slider"
                   type="range"
                   min={-90}
                   max={90}
-                  step={0.5}
+                  step={1}
                   value={signedDeg}
                   disabled={isLocked}
                   onChange={(e) => setSignedDeg(Number(e.target.value))}
@@ -400,8 +343,8 @@ export const LevelTool: React.FC<ToolComponentProps> = ({
               <div className="level-tips-title">使用小貼士</div>
               <ul className="level-tips-list">
                 <li>將 iPad 豎起，用<strong>長邊</strong>貼緊斜面。</li>
-                <li>傾斜時數字會自動保持水平，方便閱讀。</li>
-                <li>按「<strong>鎖定讀數</strong>」後即可拿起 iPad 記錄數據。</li>
+                <li>向左或向右傾斜時，水平線與數字都會自動保持水平。</li>
+                <li>讀數以<strong>整數</strong>顯示，每 0.25 秒穩定更新一次。</li>
               </ul>
             </div>
           </div>
