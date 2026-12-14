@@ -1,0 +1,10 @@
+{
+  "name": "科學實驗工具箱",
+  "short_name": "科學工具箱",
+  "description": "小學科學科探究實驗輔助工具",
+  "start_url": "./",
+  "display": "standalone",
+  "orientation": "landscape",
+  "background_color": "#F1F5F9",
+  "theme_color": "#1D4ED8"
+}
